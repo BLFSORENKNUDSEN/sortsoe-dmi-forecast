@@ -2,8 +2,8 @@
   "source": "DMI Forecast Data STAC API",
   "model": "HARMONIE DINI surface",
   "collection": "harmonie_dini_sf",
-  "run_utc": "2026-12-15T06:00:00+00:00",
-  "generated_utc": "2026-12-15T09:06:14.674714+00:00",
+  "run_utc": "2026-12-16T00:00:00+00:00",
+  "generated_utc": "2026-12-16T05:27:19.370744+00:00",
   "interval_hours": 3,
   "horizon_hours": 54,
   "parameter": {
@@ -18,115 +18,115 @@
   "products": [
     {
       "step_hours": 0,
-      "valid_utc": "2026-12-15T06:00:00+00:00",
+      "valid_utc": "2026-12-16T00:00:00+00:00",
       "file": "snow_water_f000.png",
-      "max_denmark_mm": 18.2
+      "max_denmark_mm": 11.0
     },
     {
       "step_hours": 3,
-      "valid_utc": "2026-12-15T09:00:00+00:00",
+      "valid_utc": "2026-12-16T03:00:00+00:00",
       "file": "snow_water_f003.png",
-      "max_denmark_mm": 18.0
+      "max_denmark_mm": 8.8
     },
     {
       "step_hours": 6,
-      "valid_utc": "2026-12-15T12:00:00+00:00",
+      "valid_utc": "2026-12-16T06:00:00+00:00",
       "file": "snow_water_f006.png",
-      "max_denmark_mm": 17.0
+      "max_denmark_mm": 6.5
     },
     {
       "step_hours": 9,
-      "valid_utc": "2026-12-15T15:00:00+00:00",
-      "file": "snow_water_f009.png",
-      "max_denmark_mm": 16.0
-    },
-    {
-      "step_hours": 12,
-      "valid_utc": "2026-12-15T18:00:00+00:00",
-      "file": "snow_water_f012.png",
-      "max_denmark_mm": 14.8
-    },
-    {
-      "step_hours": 15,
-      "valid_utc": "2026-12-15T21:00:00+00:00",
-      "file": "snow_water_f015.png",
-      "max_denmark_mm": 13.2
-    },
-    {
-      "step_hours": 18,
-      "valid_utc": "2026-12-16T00:00:00+00:00",
-      "file": "snow_water_f018.png",
-      "max_denmark_mm": 11.5
-    },
-    {
-      "step_hours": 21,
-      "valid_utc": "2026-12-16T03:00:00+00:00",
-      "file": "snow_water_f021.png",
-      "max_denmark_mm": 9.5
-    },
-    {
-      "step_hours": 24,
-      "valid_utc": "2026-12-16T06:00:00+00:00",
-      "file": "snow_water_f024.png",
-      "max_denmark_mm": 7.5
-    },
-    {
-      "step_hours": 27,
       "valid_utc": "2026-12-16T09:00:00+00:00",
-      "file": "snow_water_f027.png",
-      "max_denmark_mm": 5.5
-    },
-    {
-      "step_hours": 30,
-      "valid_utc": "2026-12-16T12:00:00+00:00",
-      "file": "snow_water_f030.png",
+      "file": "snow_water_f009.png",
       "max_denmark_mm": 4.8
     },
     {
-      "step_hours": 33,
-      "valid_utc": "2026-12-16T15:00:00+00:00",
-      "file": "snow_water_f033.png",
+      "step_hours": 12,
+      "valid_utc": "2026-12-16T12:00:00+00:00",
+      "file": "snow_water_f012.png",
       "max_denmark_mm": 4.2
     },
     {
-      "step_hours": 36,
+      "step_hours": 15,
+      "valid_utc": "2026-12-16T15:00:00+00:00",
+      "file": "snow_water_f015.png",
+      "max_denmark_mm": 3.5
+    },
+    {
+      "step_hours": 18,
       "valid_utc": "2026-12-16T18:00:00+00:00",
-      "file": "snow_water_f036.png",
-      "max_denmark_mm": 3.8
+      "file": "snow_water_f018.png",
+      "max_denmark_mm": 2.8
     },
     {
-      "step_hours": 39,
+      "step_hours": 21,
       "valid_utc": "2026-12-16T21:00:00+00:00",
-      "file": "snow_water_f039.png",
-      "max_denmark_mm": 3.0
+      "file": "snow_water_f021.png",
+      "max_denmark_mm": 1.8
     },
     {
-      "step_hours": 42,
+      "step_hours": 24,
       "valid_utc": "2026-12-17T00:00:00+00:00",
-      "file": "snow_water_f042.png",
-      "max_denmark_mm": 2.0
-    },
-    {
-      "step_hours": 45,
-      "valid_utc": "2026-12-17T03:00:00+00:00",
-      "file": "snow_water_f045.png",
+      "file": "snow_water_f024.png",
       "max_denmark_mm": 1.0
     },
     {
-      "step_hours": 48,
-      "valid_utc": "2026-12-17T06:00:00+00:00",
-      "file": "snow_water_f048.png",
+      "step_hours": 27,
+      "valid_utc": "2026-12-17T03:00:00+00:00",
+      "file": "snow_water_f027.png",
       "max_denmark_mm": 0.2
+    },
+    {
+      "step_hours": 30,
+      "valid_utc": "2026-12-17T06:00:00+00:00",
+      "file": "snow_water_f030.png",
+      "max_denmark_mm": 0.0
+    },
+    {
+      "step_hours": 33,
+      "valid_utc": "2026-12-17T09:00:00+00:00",
+      "file": "snow_water_f033.png",
+      "max_denmark_mm": 0.0
+    },
+    {
+      "step_hours": 36,
+      "valid_utc": "2026-12-17T12:00:00+00:00",
+      "file": "snow_water_f036.png",
+      "max_denmark_mm": 0.0
+    },
+    {
+      "step_hours": 39,
+      "valid_utc": "2026-12-17T15:00:00+00:00",
+      "file": "snow_water_f039.png",
+      "max_denmark_mm": 0.0
+    },
+    {
+      "step_hours": 42,
+      "valid_utc": "2026-12-17T18:00:00+00:00",
+      "file": "snow_water_f042.png",
+      "max_denmark_mm": 0.0
+    },
+    {
+      "step_hours": 45,
+      "valid_utc": "2026-12-17T21:00:00+00:00",
+      "file": "snow_water_f045.png",
+      "max_denmark_mm": 0.0
+    },
+    {
+      "step_hours": 48,
+      "valid_utc": "2026-12-18T00:00:00+00:00",
+      "file": "snow_water_f048.png",
+      "max_denmark_mm": 0.0
     },
     {
       "step_hours": 51,
-      "valid_utc": "2026-12-17T09:00:00+00:00",
+      "valid_utc": "2026-12-18T03:00:00+00:00",
       "file": "snow_water_f051.png",
-      "max_denmark_mm": 0.2
+      "max_denmark_mm": 0.0
     },
     {
       "step_hours": 54,
-      "valid_utc": "2026-12-17T12:00:00+00:00",
+      "valid_utc": "2026-12-18T06:00:00+00:00",
       "file": "snow_water_f054.png",
       "max_denmark_mm": 0.0
     }
