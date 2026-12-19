@@ -3,7 +3,7 @@
   "provider": "DMI",
   "model": "HARMONIE DINI surface",
   "modelRun": "2026-12-19T18:00:00Z",
-  "generated": "2026-12-19T20:38:57Z",
+  "generated": "2026-12-19T23:32:58Z",
   "intervalHours": 3,
   "resolutionDegrees": 0.1,
   "tileSizeDegrees": 1.0,
