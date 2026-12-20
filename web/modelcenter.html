@@ -28,6 +28,7 @@ button,select{font:inherit;border:1px solid #c7d7df;background:white;color:#2037
 <section id="meteograms" class="meteograms" hidden><h2>Meteogram for valgt sted</h2><div id="chartLocation" class="muted"></div><div class="chart-grid" id="chartGrid"></div></section>
 <footer>Data: NOAA GFS 0,25°. Tidspunkter vises i dansk tid. Kort: OpenStreetMap og CARTO. Vejrkortet er en modelprognose og ikke en officiel varsling.</footer></main>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="carto-config.js"></script>
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
@@ -50,9 +51,19 @@ const map=L.map("map",{maxBounds:[[33,-15],[75,41]],maxBoundsViscosity:1,minZoom
 const attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>';
 map.createPane("weather");map.getPane("weather").style.zIndex=350;
 map.createPane("labels");map.getPane("labels").style.zIndex=425;map.getPane("labels").style.pointerEvents="none";
-const basemap=L.tileLayer("https://basemaps.cartocdn.com/rastertiles/dark_nolabels/{z}/{x}/{y}.png",{maxZoom:19,attribution}).addTo(map);
-const labels=L.tileLayer("https://basemaps.cartocdn.com/rastertiles/dark_only_labels/{z}/{x}/{y}.png",{maxZoom:19,pane:"labels",attribution}).addTo(map);
-let tileErrors=0;basemap.on("tileerror",()=>{if(++tileErrors===3){map.removeLayer(basemap);map.removeLayer(labels);L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap contributors"}).addTo(map);map.getPane("tilePane").style.filter="grayscale(1) invert(1) brightness(1.35)";}});
+const cartoKey=String(window.STRANDVEJR_CARTO_KEY || "").trim();
+let basemap,labels,tileErrors=0;
+function fallbackBase(){
+ if(basemap)map.removeLayer(basemap);if(labels)map.removeLayer(labels);
+ L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap contributors"}).addTo(map);
+ map.getPane("tilePane").style.filter="grayscale(1) invert(1) brightness(1.35)";
+}
+if(cartoKey){
+ const tileUrl=style=>"https://basemaps.cartocdn.com/rastertiles/"+style+"/{z}/{x}/{y}.png?key="+encodeURIComponent(cartoKey);
+ basemap=L.tileLayer(tileUrl("dark_nolabels"),{maxZoom:19,attribution}).addTo(map);
+ labels=L.tileLayer(tileUrl("dark_only_labels"),{maxZoom:19,pane:"labels",attribution}).addTo(map);
+ basemap.on("tileerror",()=>{if(++tileErrors===3)fallbackBase()});
+}else fallbackBase();
 $("colorMode").onchange=e=>{colorMode=e.target.checked;render()};
 L.control.scale({imperial:false}).addTo(map);
 for(const [key,d] of Object.entries(defs)){

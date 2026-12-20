@@ -4,7 +4,7 @@ Version 2 bruger et mørkt, gråt kort, valgfri farver, animeret vind, lokal pro
 
 ## Installation på Simply
 
-Upload kun `web/modelcenter.html` til webroden. Behold den eksisterende `modeldata` mappe som lokal reserve. Den nye side henter automatisk manifest og binære gitterdata fra den offentlige GitHub gren `modelcenter-data`. Det kræver ikke Python, FTP kode eller hemmelige nøgler på Simply.
+Upload `web/modelcenter.html` til webroden. Ved brug af CARTO skal der desuden ligge en lokal `carto-config.js` i samme mappe, der sætter `window.STRANDVEJR_CARTO_KEY` til den domænebegrænsede kortnøgle. Nøglen må ikke gemmes i det offentlige repository. Uden nøgle bruges OpenStreetMap. Behold den eksisterende `modeldata` mappe som lokal reserve. Den nye side henter automatisk manifest og binære gitterdata fra den offentlige GitHub gren `modelcenter-data`. Det kræver ikke Python, FTP kode eller hemmelige nøgler på Simply.
 
 ## Automatisk opdatering
 
