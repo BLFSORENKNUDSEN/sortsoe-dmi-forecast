@@ -12,7 +12,7 @@ h1{font-size:23px;margin:0}header a{color:white;text-decoration:none;font-size:1
 .controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
 button,select{font:inherit;border:1px solid #c7d7df;background:white;color:#203745;padding:8px 12px;border-radius:8px;cursor:pointer}button[aria-pressed=true]{background:#176485;color:white;border-color:#176485}button:disabled,input:disabled{opacity:.5;cursor:default}
 .layout{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:12px}#map{height:clamp(380px,65vh,700px);border-radius:12px;background:#d9e7ed}.mapwrap{position:relative;overflow:hidden;border-radius:12px}
-#windCanvas{position:absolute;inset:0;pointer-events:none;z-index:450}.legend{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0 0}.gradient{height:12px;width:min(100%,400px);border-radius:6px}.ticks{display:flex;justify-content:space-between;font-size:11px;width:min(100%,400px)}.legend span{font-size:12px;font-weight:600}.legend>div{flex:1;min-width:220px;max-width:520px}.legend .gradient,.legend .ticks{width:100%}.ticks span{font-variant-numeric:tabular-nums}.mapwrap{background:#15171a}.leaflet-container{background:#17191c!important}.leaflet-tile-pane{filter:grayscale(1) brightness(1.6) contrast(.94)}.leaflet-labels-pane{filter:grayscale(1) brightness(1.5)}.leaflet-control-attribution{background:rgba(255,255,255,.85)!important}
+#windCanvas{position:absolute;inset:0;pointer-events:none;z-index:450}.legend{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0 0}.gradient{height:18px;width:min(100%,650px);border-radius:5px;border:1px solid rgba(32,55,69,.15)}.ticks{position:relative;height:18px;display:block;font-size:11px;width:min(100%,650px);margin-top:3px}.legend span{font-size:12px;font-weight:600}.legend>div{flex:1;min-width:220px;max-width:650px}.legend .gradient,.legend .ticks{width:100%}.ticks span{position:absolute;transform:translateX(-50%);white-space:nowrap;font-variant-numeric:tabular-nums}.ticks span:first-child{transform:none}.ticks span:last-child{transform:translateX(-100%)}.mapwrap{background:#15171a}.leaflet-container{background:#17191c!important}.leaflet-tile-pane{filter:grayscale(1) invert(1) brightness(.48) contrast(3.2)}.leaflet-labels-pane{filter:grayscale(1) brightness(1.5)}.leaflet-control-attribution{background:rgba(255,255,255,.85)!important}
 .map-options{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:13px}.map-options label{display:flex;align-items:center;gap:5px}.panel{min-width:0;align-self:start}#pointResult{max-height:230px;overflow:auto;overscroll-behavior:contain;margin-top:8px}#pointTable{margin-top:0!important}#pointTable th{position:sticky;top:0;background:#f1f6f8;z-index:1}.meteograms{margin-top:14px;background:white;border:1px solid #d6e0e5;border-radius:12px;padding:14px}.meteograms h2{margin:0 0 5px;font-size:18px}.chart-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:10px}.chart-card{border:1px solid #d6e0e5;border-radius:8px;padding:9px;min-width:0}.chart-card h3{margin:0;font-size:14px}.chart-key{font-size:12px;display:flex;flex-wrap:wrap;gap:12px;margin:6px 0}.chart-key span:before{content:"";display:inline-block;width:11px;height:7px;margin-right:4px;background:var(--line);border-radius:2px}.chart-card canvas{width:100%;height:185px;display:block}.chart-card canvas:focus{outline:2px solid #176485}.chart-card .chart-note{min-height:20px;font-size:12px;color:#527080}
 @media(max-width:850px){.chart-grid{grid-template-columns:1fr}.map-options{margin-left:0}.legend>div{min-width:160px}.panel{align-self:stretch}}
 
@@ -33,13 +33,14 @@ button,select{font:inherit;border:1px solid #c7d7df;background:white;color:#2037
 "use strict";
 const $=id=>document.getElementById(id);
 const defs={
-temperature:{title:"Temperatur",unit:"°C",stops:[-30,-20,-10,0,10,20,30,40],colors:["#8b23ad","#443cae","#237bc4","#b5ddf9","#8ce285","#f8e65a","#f58b27","#b51440"]},
+temperature:{title:"Temperatur",unit:"°C",stops:[-30,-20,-10,-5,0,5,10,20,30,40],colors:["#7024a8","#4131c1","#1264da","#38b8ff","#e5f4ff","#5fce59","#13a94e","#ffdf2d","#f57a16","#c91730"]},
 wind:{title:"Vind",unit:"m/s",stops:[0,5,10,15,20,25,35],colors:["#e3eff5","#83cfd2","#4bb286","#f3df63","#f08e38","#dc4b4d","#86338c"]},
-gust:{title:"Vindstød",unit:"m/s",stops:[0,5,10,15,20,25,35],colors:["#e3eff5","#83cfd2","#4bb286","#f3df63","#f08e38","#dc4b4d","#86338c"]},
+gust:{title:"Vindstød",unit:"m/s",stops:[0,5,10,15,20,25,30,35],colors:["#b8d9e8","#3fafd1","#20c675","#f6e925","#ff9600","#e92833","#af1769","#711db8"]},
 pressure:{title:"Lufttryk",unit:"hPa",stops:[960,980,1000,1020,1040,1060],colors:["#7424a4","#3d75ba","#a5d9ef","#b4e1a1","#f5db72","#bc593b"]},
-rain:{title:"Nedbørsintensitet",unit:"mm/t",stops:[0,.1,.5,1,2,5,10,20],colors:["#edf5ff","#c3e7fb","#72bcf1","#328bd1","#35b781","#e9e84b","#ed8b2e","#b42b6a"]},
+rain:{title:"Nedbørsintensitet",unit:"mm/t",stops:[0,.1,.5,1,2,5,10,20],colors:["#c2e6ff","#58b4ff","#1574e8","#0b51cc","#14c55d","#f3e629","#ff871b","#d51a63"]},
 temperature850:{title:"Temperatur 850 hPa",unit:"°C",stops:[-30,-20,-10,0,10,20,30,40],colors:["#8b23ad","#443cae","#237bc4","#b5ddf9","#8ce285","#f8e65a","#f58b27","#b51440"]}
 };
+const colorPreferences={temperature:true,wind:false,gust:true,pressure:false,rain:true,temperature850:false};
 let manifest, current, index=0, layer="wind", marker, overlay, playTimer, sequence=0, pointSequence=0, selected=null, loading=false, pointRows=null, colorMode=false;
 const cache=new Map(), formatDate=new Intl.DateTimeFormat("da-DK",{timeZone:"Europe/Copenhagen",weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
 const date=s=>formatDate.format(new Date(s));
@@ -64,13 +65,13 @@ if(cartoKey){
  labels=L.tileLayer(tileUrl("dark_only_labels"),{maxZoom:19,pane:"labels",attribution}).addTo(map);
  basemap.on("tileerror",()=>{if(++tileErrors===3)fallbackBase()});
 }else fallbackBase();
-$("colorMode").onchange=e=>{colorMode=e.target.checked;render()};
+$("colorMode").onchange=e=>{colorMode=e.target.checked;colorPreferences[layer]=colorMode;render()};
 L.control.scale({imperial:false}).addTo(map);
 for(const [key,d] of Object.entries(defs)){
- const b=document.createElement("button");b.textContent=d.title;b.dataset.layer=key;b.setAttribute("aria-pressed",key===layer);b.addEventListener("click",()=>{layer=key;document.querySelectorAll("[data-layer]").forEach(x=>x.setAttribute("aria-pressed",x.dataset.layer===layer));render();});$("layers").insertBefore(b,$("mapOptions"));
+ const b=document.createElement("button");b.textContent=d.title;b.dataset.layer=key;b.setAttribute("aria-pressed",key===layer);b.addEventListener("click",()=>{layer=key;colorMode=colorPreferences[key];$("colorMode").checked=colorMode;document.querySelectorAll("[data-layer]").forEach(x=>x.setAttribute("aria-pressed",x.dataset.layer===layer));render();});$("layers").insertBefore(b,$("mapOptions"));
 }
 function gray(v,d){let i=0;while(i<d.stops.length-2&&v>d.stops[i+1])i++;let t=Math.max(0,Math.min(1,(v-d.stops[i])/(d.stops[i+1]-d.stops[i])));const x=Math.round(40+200*(i+t)/(d.stops.length-1));return [x,x,x]}
-function palette(){const d=defs[layer];$("legendTitle").textContent=d.title+" ("+d.unit+")";const swatches=colorMode?d.colors:d.stops.map(v=>"rgb("+gray(v,d).join(",")+")");$("gradient").style.background="linear-gradient(to right,"+swatches.join(",")+")";$("ticks").replaceChildren(...d.stops.map(x=>{const e=document.createElement("span");e.textContent=x.toLocaleString("da-DK");return e}));}
+function palette(){const d=defs[layer];$("legendTitle").textContent=d.title+" ("+d.unit+")";const swatches=colorMode?d.colors:d.stops.map(v=>"rgb("+gray(v,d).join(",")+")");$("gradient").style.background="linear-gradient(to right,"+swatches.join(",")+")";$("ticks").replaceChildren(...d.stops.map((x,i)=>{const e=document.createElement("span");e.textContent=x.toLocaleString("da-DK");e.style.left=(i*100/(d.stops.length-1))+"%";return e}));}
 function validate(m){if(m.version!==1||!m.frames?.length||m.nx<2||m.ny<2||m.dx<=0||!["temperature","u","v","gust","pressure","rain","temperature850"].every(k=>m.fields.includes(k)&&m.scales[k]>0)||!m.frames.every(f=>/^\d{10}_\d{14}\/f\d{3}\.bin$/.test(f.file)))throw Error("Ugyldigt dataindeks");return m}
 async function loadFrame(i){
  if(cache.has(i))return cache.get(i);
@@ -93,7 +94,7 @@ function render(){
  const m=manifest,d=defs[layer],c=document.createElement("canvas");c.width=540;c.height=560;
  const ctx=c.getContext("2d"),im=ctx.createImageData(c.width,c.height),north=merc(m.north),south=merc(m.south);
  for(let y=0;y<c.height;y++){const lat=(2*Math.atan(Math.exp(north+(south-north)*(y+.5)/c.height))-Math.PI/2)*180/Math.PI;
- for(let x=0;x<c.width;x++){const lon=m.west+(m.east-m.west)*(x+.5)/c.width,v=sample(current,layer,lat,lon),k=(y*c.width+x)*4;if(!Number.isFinite(v))continue;const col=colorMode?color(v,d):gray(v,d);im.data[k]=col[0];im.data[k+1]=col[1];im.data[k+2]=col[2];im.data[k+3]=layer==="rain"&&v<.05?0:(!colorMode&&layer==="wind"?Math.round(30+Math.min(100,v*3)):145)}}
+ for(let x=0;x<c.width;x++){const lon=m.west+(m.east-m.west)*(x+.5)/c.width,v=sample(current,layer,lat,lon),k=(y*c.width+x)*4;if(!Number.isFinite(v))continue;const col=colorMode?color(v,d):gray(v,d);im.data[k]=col[0];im.data[k+1]=col[1];im.data[k+2]=col[2];im.data[k+3]=layer==="rain"&&v<.05?0:colorMode?(layer==="rain"?225:210):layer==="wind"?Math.round(15+Math.min(45,v*1.6)):145}}
  ctx.putImageData(im,0,0);if(overlay)overlay.setUrl(c.toDataURL());else overlay=L.imageOverlay(c.toDataURL(),[[m.south,m.west],[m.north,m.east]],{interactive:false,pane:"weather"}).addTo(map);
  showPoint();resetWind();
 }
