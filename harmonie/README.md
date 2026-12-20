@@ -1,0 +1,6 @@
+# Strandvejr HARMONIE pilot
+Independent of the GFS modelcenter. Data: DMI Open Data HARMONIE DINI EDR, using explicit model-run instances and the same projection grid for both surface and pressure-level data. A 0.025 degree geographic output grid covers 5–17 E, 53–59 N. Wind direction is true north and converted to east/north vectors before interpolation. Precipitation is computed as the difference between cumulative amounts divided by elapsed hours (mm/h, including snow water equivalent), and gust is DMI's reported gust at the selected time. The first operational step is +3h; the preceding +0h accumulation is fetched, not assumed zero.
+
+A separate workflow is scheduled four times per day and publishes only all 20 three-hourly forecast frames (+3 to +60 h). The branch harmonie-data is independent of modelcenter-data. DMI HTTP 429 and temporary server errors are retried with exponential backoff; failed jobs preserve the last valid run. The pilot page falls back to local harmonie-data/ if remote data is not available. The first local test contains only two actual DMI frames; it is not a full forecast.
+
+To deploy the frontend, upload web/modelcenter-harmonie.html beside modelcenter.html and the existing carto-config.js on Simply. 
