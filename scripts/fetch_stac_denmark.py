@@ -27,6 +27,7 @@ from eccodes import (
 
 BASE = "https://opendataapi.dmi.dk/v1/forecastdata"
 COLLECTION = "harmonie_dini_sf"
+EDR_BASE = "https://opendataapi.dmi.dk/v1/forecastedr"
 
 LAT = float(os.getenv("SORTSOE_LAT", "54.9347"))
 LON = float(os.getenv("SORTSOE_LON", "11.9889"))
@@ -98,11 +99,19 @@ def get_json(url):
         return json.load(response)
 
 
-def build_wind_alert(dmi_rows):
-    now = datetime.now(timezone.utc)
+def valid_speed(value):
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return None
+    return value if math.isfinite(value) and value >= 0 else None
+
+
+def build_wind_alert(dmi_rows, now=None, data_source="STAC"):
+    now = now or datetime.now(timezone.utc)
     horizon_end = now.timestamp() + WIND_ALERT_HOURS * 3600
 
-    samples = []
+    by_time = {}
     for row in dmi_rows:
         try:
             ts = parse_dt(row["time"]).timestamp()
@@ -112,15 +121,27 @@ def build_wind_alert(dmi_rows):
         if ts < now.timestamp() or ts > horizon_end:
             continue
 
-        samples.append({
+        by_time[ts] = {
             "time": row["time"],
-            "wind": row.get("wind"),
-            "gust": row.get("gust"),
+            "wind": valid_speed(row.get("wind")),
+            "gust": valid_speed(row.get("gust")),
             "windDirection": row.get("windDirection"),
             "windDirectionText": row.get("windDirectionText"),
-        })
+        }
 
-    samples.sort(key=lambda item: parse_dt(item["time"]))
+    samples = [by_time[ts] for ts in sorted(by_time)]
+    expected = range(
+        math.ceil(now.timestamp() / 3600) * 3600,
+        math.floor(horizon_end / 3600) * 3600 + 1,
+        3600,
+    )
+    missing_wind = sum(
+        by_time.get(ts, {}).get("wind") is None for ts in expected
+    )
+    missing_gust = sum(
+        by_time.get(ts, {}).get("gust") is None for ts in expected
+    )
+    data_complete = bool(len(expected)) and not (missing_wind or missing_gust)
 
     exceeding = [
         item for item in samples
@@ -144,8 +165,15 @@ def build_wind_alert(dmi_rows):
         default=None,
     )
 
+    status = "active" if exceeding else "clear" if data_complete else "unknown"
     return {
-        "active": bool(exceeding),
+        "active": True if exceeding else False if data_complete else None,
+        "status": status,
+        "dataComplete": data_complete,
+        "expectedHourlySamples": len(expected),
+        "missingMeanWindSamples": missing_wind,
+        "missingGustSamples": missing_gust,
+        "dataSource": data_source,
         "horizonHours": WIND_ALERT_HOURS,
         "thresholds": {
             "meanWindMs": WIND_ALERT_MEAN_MS,
@@ -162,6 +190,72 @@ def build_wind_alert(dmi_rows):
         "maxGustDirectionText": max_gust_item.get("windDirectionText") if max_gust_item else None,
         "source": "DMI HARMONIE",
     }
+
+
+def parse_hourly_wind(payload):
+    times = payload["domain"]["axes"]["t"]["values"]
+    result = {}
+    for key, name in (
+        ("wind", "wind-speed-10m"),
+        ("gust", "gust-wind-speed-10m"),
+        ("windDirection", "wind-dir-10m"),
+    ):
+        field = payload["ranges"].get(name)
+        if field is None:
+            result[key] = [None] * len(times)
+            continue
+        if (field["axisNames"] != ["t", "y", "x"]
+                or field["shape"] != [len(times), 1, 1]
+                or len(field["values"]) != len(times)):
+            raise ValueError(f"Unexpected EDR shape for {name}")
+        result[key] = field["values"]
+
+    rows = []
+    for i, t in enumerate(times):
+        local = parse_dt(t).astimezone(TZ)
+        direction = valid_speed(result["windDirection"][i])
+        direction = round(direction) % 360 if direction is not None else None
+        rows.append({
+            "time": local.isoformat(timespec="minutes"),
+            "wind": valid_speed(result["wind"][i]),
+            "gust": valid_speed(result["gust"][i]),
+            "windDirection": direction,
+            "windDirectionText": wind_dir_text(direction),
+        })
+    return rows
+
+
+def fetch_hourly_wind(model_run):
+    # Request the exact same forecast run and location as STAC.
+    instance = parse_dt(model_run).astimezone(timezone.utc).strftime("%Y-%m-%dT%H%M%SZ")
+    query = urllib.parse.urlencode({
+        "coords": f"POINT({LON} {LAT})",
+        "parameter-name": "wind-speed-10m,gust-wind-speed-10m,wind-dir-10m",
+        "f": "CoverageJSON",
+    })
+    url = f"{EDR_BASE}/collections/{COLLECTION}/instances/{instance}/position?{query}"
+    request = urllib.request.Request(url, headers={
+        "User-Agent": "strandvejr.dk DMI hourly wind alert/1.0",
+        "Accept": "application/prs.coverage+json, application/json",
+    })
+    # Keep an EDR outage from blocking the existing STAC forecast.
+    with urllib.request.urlopen(request, timeout=25) as response:
+        return parse_hourly_wind(json.load(response))
+
+
+def alert_rows(model_run, stac_rows):
+    merged = {parse_dt(row["time"]): dict(row) for row in stac_rows}
+    try:
+        hourly = fetch_hourly_wind(model_run)
+        if not hourly:
+            raise ValueError("Empty EDR wind forecast")
+        for row in hourly:
+            target = merged.setdefault(parse_dt(row["time"]), {})
+            target.update({k: v for k, v in row.items() if v is not None})
+        return list(merged.values()), "EDR hourly + STAC"
+    except Exception as exc:
+        print(f"Hourly wind data unavailable: {exc}; using STAC", file=sys.stderr)
+        return stac_rows, "STAC"
 
 
 def download_file(url, path):
@@ -238,6 +332,30 @@ def safe_get(gid, key, default=None):
         return default
 
 
+def canonical_field(gid):
+    short_name = str(safe_get(gid, "shortName", ""))
+    # HARMONIE GRIB2: wind gust magnitude, 10 m above ground,
+    # maximum over the statistical interval. Do not select gust components.
+    if (
+        safe_get(gid, "edition") == 2
+        and safe_get(gid, "discipline") == 0
+        and safe_get(gid, "parameterCategory") == 2
+        and safe_get(gid, "parameterNumber") == 22
+        and safe_get(gid, "typeOfLevel") == "heightAboveGround"
+        and safe_get(gid, "level") == 10
+        and safe_get(gid, "typeOfStatisticalProcessing") == 2
+    ):
+        return "fg"
+    # Backward compatibility with DMI's legacy GRIB1 gust field.
+    if short_name == "fg":
+        return "fg" if (
+            safe_get(gid, "edition") == 1
+            and safe_get(gid, "level") == 10
+            and safe_get(gid, "typeOfLevel") == "heightAboveGround"
+        ) else None
+    return short_name
+
+
 def rounded_grid(v, step=GRID_RESOLUTION):
     return math.floor((v / step) + 0.5) * step
 
@@ -308,7 +426,7 @@ def read_step(path, selected_indices=None, sortsoe_native_index=None):
             if gid is None:
                 break
             try:
-                short_name = str(safe_get(gid, "shortName", ""))
+                short_name = canonical_field(gid)
                 if short_name not in WANTED:
                     continue
                 if short_name == "2t" and str(safe_get(gid, "stepType", "")) not in {"instant", ""}:
@@ -321,6 +439,17 @@ def read_step(path, selected_indices=None, sortsoe_native_index=None):
                     selected_indices, _, sortsoe_native_index, _, _ = selection_info
 
                 values = np.asarray(codes_get_array(gid, "values"), dtype=np.float64)
+                if short_name in {"fg", "10si"}:
+                    # Preserve missing values instead of treating bitmap
+                    # sentinels as extreme gusts.
+                    if safe_get(gid, "bitmapPresent") == 1:
+                        missing = safe_get(gid, "missingValue")
+                        if missing is not None:
+                            values[values == missing] = np.nan
+                    values[~np.isfinite(values) | (values < 0)] = np.nan
+                if short_name == "fg":
+                    print(f"  Gust field: {safe_get(gid, 'shortName')} "
+                          f"(paramId={safe_get(gid, 'paramId')})")
                 fields[short_name] = values[selected_indices]
                 if sortsoe_native_index is not None:
                     sortsoe[short_name] = float(values[sortsoe_native_index])
@@ -378,9 +507,9 @@ def make_sortsoe_row(valid_time, lead, raw, rain_mm):
         if "cc" in raw
         else None
     )
-    wind = round(raw["10si"], 1) if "10si" in raw else None
+    wind = num(raw.get("10si"))
     wind_dir = round(raw["10wdir"]) if "10wdir" in raw else None
-    gust = round(raw["fg"], 1) if "fg" in raw else None
+    gust = num(raw.get("fg"))
     humidity = round(raw["2r"]) if "2r" in raw else None
     pressure = round(raw["pres"] / 100.0, 1) if "pres" in raw else None
     code = weather_code(cloud, rain_mm)
@@ -629,6 +758,7 @@ def main():
             "gridLon",
             "temperature",
             "wind",
+            "gust",
             "windDirection",
             "cloudCover",
             "rainMm",
@@ -645,6 +775,7 @@ def main():
         "latitude": round(float(native_lats[sortsoe_native_index]), 6),
         "longitude": round(float(native_lons[sortsoe_native_index]), 6),
     }
+    warning_rows, warning_source = alert_rows(model_run, sortsoe_rows)
     sortsoe_payload = {
         "location": {
             "name": "Sortsø Strand",
@@ -666,7 +797,7 @@ def main():
         "currentForecast": sortsoe_rows[0],
         "hours": sortsoe_rows,
         "days": summarize_days(sortsoe_rows),
-        "windAlert": build_wind_alert(sortsoe_rows),
+        "windAlert": build_wind_alert(warning_rows, data_source=warning_source),
     }
     SORTSOE_OUT.write_text(
         json.dumps(sortsoe_payload, ensure_ascii=False, indent=2) + "\n",

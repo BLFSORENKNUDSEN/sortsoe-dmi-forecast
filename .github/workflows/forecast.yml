@@ -7,6 +7,10 @@ on:
       - main
     paths:
       - "scripts/fetch_stac_denmark.py"
+      - "tests/test_wind_alert.py"
+      - "tests/wind-alert.test.cjs"
+      - "web/wind-alert.js"
+      - "web/alerts.js"
       - ".github/workflows/forecast.yml"
   schedule:
     - cron: "25 2,5,8,11,14,17,20,23 * * *"
@@ -39,6 +43,11 @@ jobs:
           sudo apt-get install -y libeccodes0 libeccodes-dev
           python -m pip install --upgrade pip
           pip install eccodes numpy
+
+      - name: Test wind forecast and alert rendering
+        run: |
+          python -m unittest discover -s tests -v
+          node --test tests/wind-alert.test.cjs
 
       - name: Build Denmark DMI HARMONIE forecast grid
         run: python scripts/fetch_stac_denmark.py

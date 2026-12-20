@@ -24,6 +24,17 @@
     }).format(d);
   };
 
+  const showUnknown = () => {
+    el.classList.add('sv-wind-alert--unknown');
+    el.innerHTML = `
+      <div class="sv-wind-alert__content">
+        <strong class="sv-wind-alert__title">Ufuldstændig vindprognose</strong>
+        <div class="sv-wind-alert__text">Vinddata mangler. Kraftig vind eller kraftige vindstød kan derfor ikke udelukkes.</div>
+      </div>
+    `;
+    el.hidden = false;
+  };
+
   fetch(DATA_URL + '?v=' + Date.now(), {cache:'no-store'})
     .then(r => {
       if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -32,6 +43,11 @@
     .then(data => {
       const alert = data?.windAlert;
       if (!alert?.active) {
+        if (!alert || alert.status === 'unknown' || alert.dataComplete === false ||
+            alert.maxWindMs == null || alert.maxGustMs == null) {
+          showUnknown();
+          return;
+        }
         el.hidden = true;
         return;
       }
@@ -50,6 +66,9 @@
         : 'Prognosen viser kraftig vind.';
       const when = first ? ` Første overskridelse ventes ${first}.` : '';
 
+      const incomplete = alert.dataComplete === false || alert.maxWindMs == null || alert.maxGustMs == null
+        ? ' Prognosen er ufuldstændig, og kraftigere vind kan ikke udelukkes.' : '';
+      el.classList.remove('sv-wind-alert--unknown');
       el.innerHTML = `
         <div class="sv-wind-alert__icon" aria-hidden="true">
           <svg viewBox="0 0 40 40">
@@ -60,13 +79,13 @@
         </div>
         <div class="sv-wind-alert__content">
           <strong class="sv-wind-alert__title">Varsel om kraftig vind</strong>
-          <div class="sv-wind-alert__text">${detail}${when}</div>
+          <div class="sv-wind-alert__text">${detail}${when}${incomplete}</div>
         </div>
       `;
       el.hidden = false;
     })
     .catch(err => {
       console.error('Wind alert:', err);
-      el.hidden = true;
+      showUnknown();
     });
 })();

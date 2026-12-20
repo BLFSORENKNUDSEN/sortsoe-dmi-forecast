@@ -63,3 +63,12 @@
   color:#171208;
   font-weight:800;
 }
+
+.sv-alert-card--unknown{
+  border:1px solid #cbd5e1;
+  border-left:5px solid #64748b;
+  background:#f1f5f9;
+  color:#334155;
+}
+.sv-alert-card--unknown .sv-alert-card__title,
+.sv-alert-card--unknown .sv-alert-card__text{color:#334155}

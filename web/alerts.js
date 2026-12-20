@@ -28,7 +28,20 @@
   };
 
   const windCard = alert => {
-    if (!alert?.active) return '';
+    if (!alert?.active) {
+      if (!alert || alert.status === 'unknown' || alert.dataComplete === false ||
+          alert.maxWindMs == null || alert.maxGustMs == null) {
+        return `
+          <article class="sv-alert-card sv-alert-card--unknown">
+            <div class="sv-alert-card__content">
+              <strong class="sv-alert-card__title">Ufuldstændig vindprognose</strong>
+              <div class="sv-alert-card__text">Vinddata mangler. Kraftig vind eller kraftige vindstød kan derfor ikke udelukkes.</div>
+            </div>
+          </article>
+        `;
+      }
+      return '';
+    }
 
     const bits = [];
     if (alert.maxWindMs != null) {
@@ -43,6 +56,9 @@
     const first = fmtTime(alert.firstTime);
     const when = first ? ` Første overskridelse ventes ${first}.` : '';
 
+    const incomplete = alert.dataComplete === false || alert.maxWindMs == null || alert.maxGustMs == null
+      ? ' Prognosen er ufuldstændig, og kraftigere vind kan ikke udelukkes.' : '';
+
     return `
       <article class="sv-alert-card sv-alert-card--wind">
         <div class="sv-alert-card__icon" aria-hidden="true">
@@ -55,7 +71,7 @@
         <div class="sv-alert-card__content">
           <strong class="sv-alert-card__title">Varsel om kraftig vind</strong>
           <div class="sv-alert-card__text">
-            Prognosen viser ${bits.join(' og ')}.${when}
+            Prognosen viser ${bits.join(' og ')}.${when}${incomplete}
           </div>
         </div>
       </article>
@@ -95,7 +111,7 @@
     `;
   };
 
-  Promise.all([
+  Promise.allSettled([
     fetch(WIND_URL + '?v=' + Date.now(), {cache:'no-store'}).then(r => {
       if (!r.ok) throw new Error('Wind HTTP ' + r.status);
       return r.json();
@@ -105,7 +121,9 @@
       return r.json();
     })
   ])
-    .then(([windData, waterData]) => {
+    .then(([windResult, waterResult]) => {
+      const windData = windResult.status === 'fulfilled' ? windResult.value : null;
+      const waterData = waterResult.status === 'fulfilled' ? waterResult.value : null;
       const cards = [
         waterCard(waterData),
         windCard(windData?.windAlert)
