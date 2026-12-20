@@ -79,15 +79,49 @@ def download(url: str, destination: Path, attempts: int = 4) -> None:
             time.sleep(attempt * 5)
 
 
-def select_run(now: datetime, work_dir: Path) -> tuple[datetime, Path]:
-    probe = work_dir / "probe.grib2"
+def select_run(
+    now: datetime, work_dir: Path, steps: tuple[int, ...] = DEFAULT_STEPS
+) -> tuple[datetime, dict[int, Path]]:
+    """Prefer a cycle with both requested endpoints available.
+
+    Keep the newest usable cycle as a fallback if no candidate has the
+    final forecast hour yet. Probe files are reused during rendering.
+    All files in the result always belong to the same GFS cycle.
+    """
+    first_step, last_step = min(steps), max(steps)
     errors = []
+    partial = None
     for run in latest_candidate_runs(now):
+        first = work_dir / f"probe_{run:%Y%m%d%H}_f{first_step:03d}.grib2"
         try:
-            download(subset_url(run, 0), probe, attempts=2)
-            return run, probe
+            download(subset_url(run, first_step), first, attempts=2)
         except RuntimeError as exc:
             errors.append(str(exc))
+            print(f"GFS {run:%Y%m%d %H} UTC unavailable at +{first_step:03d} h: {exc}", flush=True)
+            continue
+
+        probes = {first_step: first}
+        if partial is None:
+            partial = (run, probes.copy())
+        if last_step == first_step:
+            return run, probes
+
+        last = work_dir / f"probe_{run:%Y%m%d%H}_f{last_step:03d}.grib2"
+        try:
+            download(subset_url(run, last_step), last, attempts=2)
+        except RuntimeError as exc:
+            errors.append(str(exc))
+            print(f"GFS {run:%Y%m%d %H} UTC incomplete at +{last_step:03d} h; checking previous cycle: {exc}", flush=True)
+            continue
+
+        probes[last_step] = last
+        print(f"Selected GFS {run:%Y%m%d %H} UTC: +{first_step:03d} and +{last_step:03d} h available", flush=True)
+        return run, probes
+
+    if partial is not None:
+        run, probes = partial
+        print(f"WARNING: No complete GFS cycle available. Using newest usable cycle {run:%Y%m%d %H} UTC; forecast may be shorter.", flush=True)
+        return run, probes
     raise RuntimeError("No recent GFS cycle was available. " + " | ".join(errors))
 
 
@@ -285,7 +319,14 @@ def parse_steps(value: str) -> tuple[int, ...]:
     return steps
 
 
-def write_manifest(output: Path, run: datetime, now: datetime, products: dict[str, list[dict]]) -> None:
+def write_manifest(
+    output: Path, run: datetime, now: datetime, products: dict[str, list[dict]],
+    requested_steps: tuple[int, ...]
+) -> None:
+    rendered_steps = [entry["step_hours"] for entry in products["temperature_2m"]]
+    if not rendered_steps:
+        raise RuntimeError("Refusing to publish an empty winter forecast")
+    missing_steps = sorted(set(requested_steps) - set(rendered_steps))
     manifest = {
         "source": "NOAA GFS 0.25 degree",
         "run_utc": run.isoformat(),
@@ -294,7 +335,10 @@ def write_manifest(output: Path, run: datetime, now: datetime, products: dict[st
         "sampling": {
             "through_120_hours": "6 hourly",
             "after_120_hours": "12 hourly",
-            "horizon_hours": 384,
+            "horizon_hours": max(rendered_steps),
+            "requested_horizon_hours": max(requested_steps),
+            "complete": not missing_steps,
+            "missing_steps": missing_steps,
         },
         "layers": {
             "temperature_2m": {"title": "Temperatur 2 m", "products": products["temperature_2m"]},
@@ -318,16 +362,25 @@ def main() -> None:
 
     with tempfile.TemporaryDirectory(prefix="gfs_winter_") as temp_name:
         temp_dir = Path(temp_name)
-        run, probe = select_run(now, temp_dir)
+        run, probes = select_run(now, temp_dir, args.steps)
 
         staging = temp_dir / "winter_output"
         staging.mkdir()
         products = {key: [] for key in ("temperature_2m", "temperature_850", "precip_type", "snow_depth")}
 
         for step in args.steps:
-            grib = probe if step == 0 else temp_dir / f"winter_f{step:03d}.grib2"
-            if step != 0:
-                download(subset_url(run, step), grib)
+            grib = probes.get(step)
+            if grib is None:
+                grib = temp_dir / f"winter_f{step:03d}.grib2"
+                try:
+                    download(subset_url(run, step), grib)
+                except RuntimeError as exc:
+                    # Publish the contiguous prefix that was successfully
+                    # rendered. Never mix cycles or advertise missing times.
+                    if not products["temperature_2m"]:
+                        raise RuntimeError("No winter maps could be rendered; preserving previous output") from exc
+                    print(f"WARNING: GFS +{step:03d} h unavailable; publishing available maps only: {exc}", flush=True)
+                    break
 
             fields = read_fields(grib)
             valid = (run + timedelta(hours=step)).isoformat()
@@ -350,13 +403,17 @@ def main() -> None:
 
             print(f"Rendered winter maps +{step:03d} h")
 
-        write_manifest(staging, run, now, products)
+        rendered_count = len(products["temperature_2m"])
+        if not rendered_count:
+            raise RuntimeError("No winter maps generated; preserving previous output")
+        write_manifest(staging, run, datetime.now(timezone.utc), products, args.steps)
 
         args.output.parent.mkdir(parents=True, exist_ok=True)
         if args.output.exists():
             shutil.rmtree(args.output)
         shutil.copytree(staging, args.output)
-        print(f"Generated {len(args.steps)} winter timesteps from GFS run {run:%Y%m%d %H} UTC")
+        horizon = products["temperature_2m"][-1]["step_hours"]
+        print(f"Generated {rendered_count}/{len(args.steps)} winter timesteps from GFS run {run:%Y%m%d %H} UTC, horizon +{horizon:03d} h", flush=True)
 
 
 if __name__ == "__main__":
