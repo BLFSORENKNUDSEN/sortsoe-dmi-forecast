@@ -1,0 +1,32 @@
+name: Update Strandvejr HARMONIE pilot
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "harmonie/**"
+      - "web/modelcenter-harmonie.html"
+      - ".github/workflows/harmonie.yml"
+  schedule:
+    - cron: "25 3,9,15,21 * * *"
+permissions:
+  contents: write
+concurrency:
+  group: harmonie-publication
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install 'numpy>=1.26,<3' 'scipy>=1.12,<2'
+      - run: python -m unittest discover -s harmonie -p 'test_*.py' -v
+      - name: Fetch and regrid complete DMI forecast
+        run: python harmonie/generate.py --out package/harmonie-data
+      - name: Publish completed HARMONIE forecast
+        if: github.ref == 'refs/heads/main'
+        run: python harmonie/publish.py package/harmonie-data
