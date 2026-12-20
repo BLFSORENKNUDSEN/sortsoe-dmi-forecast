@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Strandvejr Modelcenter</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf2f5;color:#203745;font:15px system-ui,Arial,sans-serif}
+header{background:#173f54;color:white;padding:18px 24px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font-size:23px;margin:0}header a{color:white;text-decoration:none;font-size:14px}main{max-width:1450px;margin:auto;padding:16px}
+.controls,.panel,.timeline{background:white;border:1px solid #d6e0e5;border-radius:12px;padding:14px;box-shadow:0 2px 8px #18394a0b}
+.controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+button,select{font:inherit;border:1px solid #c7d7df;background:white;color:#203745;padding:8px 12px;border-radius:8px;cursor:pointer}button[aria-pressed=true]{background:#176485;color:white;border-color:#176485}button:disabled,input:disabled{opacity:.5;cursor:default}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:12px}#map{height:clamp(380px,65vh,700px);border-radius:12px;background:#d9e7ed}.mapwrap{position:relative;overflow:hidden;border-radius:12px}
+#windCanvas{position:absolute;inset:0;pointer-events:none;z-index:450}.legend{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0 0}.gradient{height:12px;width:min(100%,400px);border-radius:6px}.ticks{display:flex;justify-content:space-between;font-size:11px;width:min(100%,400px)}.legend span{font-size:13px;font-weight:600}
+.panel h2{font-size:17px;margin:0 0 8px}.panel p{font-size:13px;color:#527080}.values{display:grid;grid-template-columns:1fr 1fr;gap:8px}.value{padding:9px;background:#f1f6f8;border-radius:8px;min-width:0}.value small{display:block;color:#567380;font-size:12px}.value strong{font-size:19px;display:block;margin-top:3px}
+.timeline{margin-top:12px;display:flex;flex-direction:column;gap:8px}.timebar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}input[type=range]{accent-color:#176485;flex:1;min-width:100px}#status{font-size:13px;color:#526b7a}#warn{font-size:13px;color:#9a4c10}#pointTable{border-collapse:collapse;font-size:13px;width:100%;margin-top:10px}#pointTable td,#pointTable th{padding:6px 3px;border-bottom:1px solid #dfe8ec;text-align:right}#pointTable th:first-child,#pointTable td:first-child{text-align:left}.muted{color:#607987;font-size:12px}footer{margin-top:12px;font-size:12px;color:#527080}
+@media(max-width:850px){.layout{grid-template-columns:1fr}.panel{padding:12px}main{padding:10px}header{padding:14px}#map{height:54vh}.values{grid-template-columns:repeat(3,1fr)}}@media(max-width:450px){.values{grid-template-columns:repeat(2,1fr)}}
+</style></head>
+<body><header><div><h1>Strandvejr Modelcenter</h1><div style="font-size:13px;opacity:.8">Interaktive vejrprognoser for Nordeuropa</div></div><a href="https://strandvejr.dk/">Til Strandvejr.dk</a></header>
+<main><div class="controls" id="layers" aria-label="Vejrparameter"></div>
+<div class="layout"><div><div class="mapwrap"><div id="map" aria-label="Vejrkort"></div><canvas id="windCanvas"></canvas></div><div class="legend"><span id="legendTitle"></span><div><div id="gradient" class="gradient"></div><div id="ticks" class="ticks"></div></div></div></div>
+<aside class="panel"><h2>Lokal prognose</h2><p id="coords">Klik på kortet for at vælge et sted.</p><div class="values" id="values"></div><p class="muted">Interpolerede modelværdier, ikke målinger.</p><button id="pointForecast" disabled>Vis prognose for stedet</button><div id="pointResult"></div></aside></div>
+<div class="timeline"><div class="timebar"><button id="prev" disabled aria-label="Forrige tidspunkt">◀</button><button id="play" disabled>Afspil</button><button id="next" disabled aria-label="Næste tidspunkt">▶</button><strong id="valid">Afventer modeldata</strong><input type="range" id="time" min="0" max="0" value="0" disabled aria-label="Prognosetidspunkt"><span id="lead"> </span></div><div id="status" role="status">Henter seneste GFS prognose…</div><div id="warn" role="alert"></div></div>
+<footer>Data: NOAA GFS 0,25°. Tidspunkter vises i dansk tid. Kort: OpenStreetMap. Vejrkortet er en modelprognose og ikke en officiel varsling.</footer></main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const defs={
+temperature:{title:"Temperatur",unit:"°C",stops:[-30,-20,-10,0,10,20,30,40],colors:["#8b23ad","#443cae","#237bc4","#b5ddf9","#8ce285","#f8e65a","#f58b27","#b51440"]},
+wind:{title:"Vind",unit:"m/s",stops:[0,5,10,15,20,25,35],colors:["#e3eff5","#83cfd2","#4bb286","#f3df63","#f08e38","#dc4b4d","#86338c"]},
+gust:{title:"Vindstød",unit:"m/s",stops:[0,5,10,15,20,25,35],colors:["#e3eff5","#83cfd2","#4bb286","#f3df63","#f08e38","#dc4b4d","#86338c"]},
+pressure:{title:"Lufttryk",unit:"hPa",stops:[960,980,1000,1020,1040,1060],colors:["#7424a4","#3d75ba","#a5d9ef","#b4e1a1","#f5db72","#bc593b"]},
+rain:{title:"Nedbørsintensitet",unit:"mm/t",stops:[0,.1,.5,1,2,5,10,20],colors:["#edf5ff","#c3e7fb","#72bcf1","#328bd1","#35b781","#e9e84b","#ed8b2e","#b42b6a"]},
+temperature850:{title:"Temperatur 850 hPa",unit:"°C",stops:[-30,-20,-10,0,10,20,30,40],colors:["#8b23ad","#443cae","#237bc4","#b5ddf9","#8ce285","#f8e65a","#f58b27","#b51440"]}
+};
+let manifest, current, index=0, layer="wind", marker, overlay, playTimer, sequence=0, pointSequence=0, selected=null, loading=false;
+const cache=new Map(), formatDate=new Intl.DateTimeFormat("da-DK",{timeZone:"Europe/Copenhagen",weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
+const date=s=>formatDate.format(new Date(s));
+const dataRoot=new URL("modeldata/",location.href);
+if(!window.L){$("status").textContent="Kortbiblioteket kunne ikke indlæses. Prøv igen senere.";throw Error("Leaflet unavailable")}
+const map=L.map("map",{maxBounds:[[33,-15],[75,41]],maxBoundsViscosity:1,minZoom:3,maxZoom:10}).setView([56,12],5);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap contributors"}).addTo(map);
+L.control.scale({imperial:false}).addTo(map);
+for(const [key,d] of Object.entries(defs)){
+ const b=document.createElement("button");b.textContent=d.title;b.dataset.layer=key;b.setAttribute("aria-pressed",key===layer);b.addEventListener("click",()=>{layer=key;document.querySelectorAll("[data-layer]").forEach(x=>x.setAttribute("aria-pressed",x.dataset.layer===layer));render();});$("layers").append(b);
+}
+function palette(){const d=defs[layer];$("legendTitle").textContent=d.title+" ("+d.unit+")";$("gradient").style.background="linear-gradient(to right,"+d.colors.map((c,i)=>c+" "+(100*(d.stops[i]-d.stops[0])/(d.stops.at(-1)-d.stops[0]))+"%").join(",")+")";$("ticks").replaceChildren(...d.stops.map(x=>{const e=document.createElement("span");e.textContent=x;return e}));}
+function validate(m){if(m.version!==1||!m.frames?.length||m.nx<2||m.ny<2||m.dx<=0||!["temperature","u","v","gust","pressure","rain","temperature850"].every(k=>m.fields.includes(k)&&m.scales[k]>0)||!m.frames.every(f=>/^\d{10}_\d{14}\/f\d{3}\.bin$/.test(f.file)))throw Error("Ugyldigt dataindeks");return m}
+async function loadFrame(i){
+ if(cache.has(i))return cache.get(i);
+ const p=(async()=>{const r=await fetch(new URL(manifest.frames[i].file,dataRoot));if(!r.ok)throw Error("Modeldata kunne ikke hentes");const b=await r.arrayBuffer(),n=manifest.nx*manifest.ny;if(b.byteLength!==n*manifest.fields.length*2)throw Error("Ufuldstændig datafil");const d=new DataView(b);const result={};manifest.fields.forEach((key,j)=>{const a=new Float32Array(n);for(let k=0;k<n;k++){let v=d.getInt16(2*(j*n+k),true);a[k]=v===manifest.missing?NaN:v/manifest.scales[key]}result[key]=a});return result})();
+ cache.set(i,p);while(cache.size>12)cache.delete(cache.keys().next().value);try{return await p}catch(e){cache.delete(i);throw e}
+}
+function sample(f,key,lat,lon){
+ if(!f||!manifest)return NaN;if(key==="wind")return Math.hypot(sample(f,"u",lat,lon),sample(f,"v",lat,lon));
+ const x=(lon-manifest.west)/manifest.dx,y=(manifest.north-lat)/manifest.dx,n=manifest.nx;
+ if(x<0||y<0||x>n-1||y>manifest.ny-1||!f[key])return NaN;
+ const x0=Math.min(n-2,Math.floor(x)),y0=Math.min(manifest.ny-2,Math.floor(y)),dx=x-x0,dy=y-y0,a=f[key],k=y0*n+x0;
+ const weights=[(1-dx)*(1-dy),dx*(1-dy),(1-dx)*dy,dx*dy], vals=[a[k],a[k+1],a[k+n],a[k+n+1]];let sum=0;for(let i=0;i<4;i++){if(weights[i]===0)continue;if(!Number.isFinite(vals[i]))return NaN;sum+=weights[i]*vals[i]}return sum;
+}
+function rgb(h){return [1,3,5].map(i=>parseInt(h.slice(i,i+2),16))}
+function color(v,d){let i=0;while(i<d.stops.length-2&&v>d.stops[i+1])i++;let t=Math.max(0,Math.min(1,(v-d.stops[i])/(d.stops[i+1]-d.stops[i]))),a=d.rgb[i],b=d.rgb[i+1];return a.map((x,j)=>Math.round(x+(b[j]-x)*t))}
+for(const d of Object.values(defs))d.rgb=d.colors.map(rgb);
+const merc=lat=>Math.log(Math.tan(Math.PI/4+lat*Math.PI/360));
+function render(){
+ palette();if(!current)return;
+ const m=manifest,d=defs[layer],c=document.createElement("canvas");c.width=540;c.height=560;
+ const ctx=c.getContext("2d"),im=ctx.createImageData(c.width,c.height),north=merc(m.north),south=merc(m.south);
+ for(let y=0;y<c.height;y++){const lat=(2*Math.atan(Math.exp(north+(south-north)*(y+.5)/c.height))-Math.PI/2)*180/Math.PI;
+ for(let x=0;x<c.width;x++){const lon=m.west+(m.east-m.west)*(x+.5)/c.width,v=sample(current,layer,lat,lon),k=(y*c.width+x)*4;if(!Number.isFinite(v))continue;const col=color(v,d);im.data[k]=col[0];im.data[k+1]=col[1];im.data[k+2]=col[2];im.data[k+3]=layer==="rain"&&v<.05?0:175}}
+ ctx.putImageData(im,0,0);if(overlay)overlay.setUrl(c.toDataURL());else overlay=L.imageOverlay(c.toDataURL(),[[m.south,m.west],[m.north,m.east]],{interactive:false}).addTo(map);
+ showPoint();resetWind();
+}
+const fmt=(v,u)=>Number.isFinite(v)?v.toLocaleString("da-DK",{maximumFractionDigits:1})+" "+u:"Ikke tilgængelig";
+function showPoint(){if(!selected||!current)return;const {lat,lng}=selected;$("coords").textContent=lat.toFixed(3)+"° N, "+lng.toFixed(3)+"° E";$("values").replaceChildren(...Object.entries(defs).map(([k,d])=>{const div=document.createElement("div");div.className="value";const a=document.createElement("small"),b=document.createElement("strong");a.textContent=d.title;b.textContent=fmt(sample(current,k,lat,lng),d.unit);div.append(a,b);return div}));$("pointForecast").disabled=false}
+async function setTime(i){i=Math.max(0,Math.min(manifest.frames.length-1,i));const s=++sequence;loading=true;$("status").textContent="Henter modeldata…";try{const f=await loadFrame(i);if(s!==sequence)return;current=f;index=i;$("time").value=i;$("valid").textContent=date(manifest.frames[i].valid_utc);$("lead").textContent="+"+manifest.frames[i].step_hours+" t";$("status").textContent="GFS kørsel "+date(manifest.run_utc)+" · "+manifest.frames.length+" tidspunkter";render()}catch(e){if(s!==sequence)return;stop();$("time").value=index;$("status").textContent=e.message+" · senest hentede kort bevares."}finally{if(s===sequence)loading=false}}
+function stop(){clearInterval(playTimer);playTimer=null;$("play").textContent="Afspil"}
+$("play").onclick=()=>{if(playTimer){stop();return} $("play").textContent="Pause";playTimer=setInterval(()=>{if(!loading)setTime((index+1)%manifest.frames.length)},1800)};
+$("prev").onclick=()=>{stop();setTime(index-1)};$("next").onclick=()=>{stop();setTime(index+1)};$("time").oninput=e=>{stop();setTime(+e.target.value)};
+map.on("click",e=>{selected=e.latlng;if(marker)marker.setLatLng(selected);else marker=L.circleMarker(selected,{radius:6,color:"#fff",weight:2,fillColor:"#183f54",fillOpacity:1}).addTo(map);++pointSequence;$("pointResult").replaceChildren();$("pointForecast").disabled=!current;showPoint()});
+$("pointForecast").onclick=async()=>{if(!selected||!manifest)return;const p=++pointSequence,loc=selected;$("pointResult").textContent="Henter lokal prognose…";const rows=[];try{for(let i=0;i<manifest.frames.length;i++){if(p!==pointSequence)return;const f=await loadFrame(i);rows.push([date(manifest.frames[i].valid_utc),fmt(sample(f,"temperature",loc.lat,loc.lng),"°"),fmt(sample(f,"wind",loc.lat,loc.lng),"m/s")])}if(p!==pointSequence)return;const table=document.createElement("table");table.id="pointTable";for(const [i,row] of [["Tid","Temp.","Vind"],...rows].entries()){const tr=table.insertRow();row.forEach(v=>{const cell=document.createElement(i===0?"th":"td");cell.textContent=v;tr.append(cell)})}$("pointResult").replaceChildren(table)}catch(e){if(p===pointSequence)$("pointResult").textContent="Prognosen kunne ikke hentes."}};
+const canvas=$("windCanvas"),wctx=canvas.getContext("2d");let particles=[],last=0;
+function resetWind(){canvas.width=map.getSize().x;canvas.height=map.getSize().y;particles=[];wctx.clearRect(0,0,canvas.width,canvas.height)}
+map.on("move zoom resize",resetWind);
+function anim(ts){requestAnimationFrame(anim);if(ts-last<40)return;last=ts;if(!current||layer!=="wind"||document.hidden){wctx.clearRect(0,0,canvas.width,canvas.height);return}wctx.globalCompositeOperation="destination-in";wctx.fillStyle="rgba(0,0,0,.92)";wctx.fillRect(0,0,canvas.width,canvas.height);wctx.globalCompositeOperation="source-over";wctx.strokeStyle="rgba(255,255,255,.75)";wctx.lineWidth=1.1;wctx.beginPath();
+ const count=Math.min(1000,Math.floor(canvas.width*canvas.height/1100));
+ while(particles.length<count)particles.push({x:Math.random()*canvas.width,y:Math.random()*canvas.height,age:Math.random()*45});
+ for(const p of particles){const loc=map.containerPointToLatLng([p.x,p.y]),u=sample(current,"u",loc.lat,loc.lng),v=sample(current,"v",loc.lat,loc.lng);if(!Number.isFinite(u)||!Number.isFinite(v)||p.age++>65||p.x<0||p.y<0||p.x>canvas.width||p.y>canvas.height){p.x=Math.random()*canvas.width;p.y=Math.random()*canvas.height;p.age=0;continue}const q=map.latLngToContainerPoint([loc.lat+v*.003,loc.lng+u*.003/Math.cos(loc.lat*Math.PI/180)]);const dx=(q.x-p.x),dy=q.y-p.y,scale=Math.min(1,4/Math.max(.001,Math.hypot(dx,dy)));wctx.moveTo(p.x,p.y);p.x+=dx*scale;p.y+=dy*scale;wctx.lineTo(p.x,p.y)}wctx.stroke()}
+if(!matchMedia("(prefers-reduced-motion: reduce)").matches)requestAnimationFrame(anim);
+palette();resetWind();
+(async()=>{try{const r=await fetch(new URL("manifest.json",dataRoot),{cache:"no-store"});if(!r.ok)throw Error("Modeldata er endnu ikke publiceret");manifest=validate(await r.json());$("time").max=manifest.frames.length-1;["time","prev","next","play"].forEach(id=>$(id).disabled=false);const horizon=manifest.frames.at(-1).step_hours;const warnings=[];if(horizon<manifest.requested_horizon)warnings.push("Prognosen går kun til +"+horizon+" timer.");if(Date.now()-Date.parse(manifest.run_utc)>18*3600000)warnings.push("Modelkørslen er over 18 timer gammel.");$("warn").textContent=warnings.join(" ");selected=L.latLng(54.95,12.08);marker=L.circleMarker(selected,{radius:6,color:"#fff",weight:2,fillColor:"#183f54",fillOpacity:1}).addTo(map);await setTime(0)}catch(e){$("status").textContent=e.message;$("warn").textContent="Der vises ingen vejrdata, før en gyldig prognose er hentet."}})();
+</script></body></html>
