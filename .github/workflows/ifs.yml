@@ -1,0 +1,32 @@
+name: Update Strandvejr ECMWF IFS
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "ifs/**"
+      - "web/modelcenter-ifs.html"
+      - ".github/workflows/ifs.yml"
+  schedule:
+    - cron: "15 5,11,17,23 * * *"
+permissions:
+  contents: write
+concurrency:
+  group: ifs-publication
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install 'numpy>=1.26,<3' 'eccodes>=2.42,<3'
+      - run: python -m unittest discover -s ifs -p 'test_*.py' -v
+      - name: Fetch complete ECMWF IFS forecast
+        run: python ifs/generate.py --out package/ifs-data
+      - name: Publish completed IFS forecast
+        if: github.ref == 'refs/heads/main'
+        run: python ifs/publish.py package/ifs-data
