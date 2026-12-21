@@ -9,10 +9,11 @@ from ifs import publish
 
 RUN=datetime(2026,12,21,tzinfo=timezone.utc)
 class IFS(unittest.TestCase):
-    def index(self):
+    def index(self,step=6,run=RUN):
         rows=[]
-        for j,(param,lev,level) in enumerate(i.MATCH.values()):
-            rows.append(dict(date="20261221",time="0000",step="6",stream="oper",type="fc",param=param,levtype=lev,levelist=level,_offset=j*100,_length=100))
+        for j,key in enumerate(i.MATCH):
+            param,lev,level=i.match_for(key,step)
+            rows.append(dict(date=run.strftime("%Y%m%d"),time=run.strftime("%H")+"00",step=str(step),stream="oper",type="fc",param=param,levtype=lev,levelist=level,_offset=j*100,_length=100))
         return rows
     def test_index(self):
         rows=self.index()
@@ -20,6 +21,21 @@ class IFS(unittest.TestCase):
         self.assertEqual(len(i.parse_index(data(rows),RUN,6)),7)
         with self.assertRaises(ValueError):i.parse_index(data(rows[:-1]),RUN,6)
         with self.assertRaises(ValueError):i.parse_index(data(rows+[rows[0]]),RUN,6)
+    def test_gust_parameter_switch(self):
+        for run in (RUN,RUN.replace(hour=6)):
+            for step in (90,96,144,150,360):
+                if step not in i.steps_for(run):continue
+                with self.subTest(run=run,step=step):
+                    rows=self.index(step,run)
+                    gust=next(r for r in rows if r["param"].startswith("10fg"))
+                    self.assertEqual(gust["param"],"10fg3" if 90<step<=144 else "10fg")
+                    data=lambda rows:("\n".join(map(json.dumps,rows))).encode()
+                    self.assertEqual(len(i.parse_index(data(rows),run,step)),7)
+                    with self.assertRaises(ValueError):
+                        i.parse_index(data([r for r in rows if r is not gust]),run,step)
+                    gust["param"]="10fg" if gust["param"]=="10fg3" else "10fg3"
+                    with self.assertRaises(ValueError):
+                        i.parse_index(data(rows),run,step)
     def test_schedule(self):
         self.assertEqual(len(i.steps_for(RUN)),60)
         self.assertEqual(i.steps_for(RUN.replace(hour=6))[-1],144)

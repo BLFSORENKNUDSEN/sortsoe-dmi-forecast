@@ -23,6 +23,13 @@ FIELDS=g.FIELDS
 MATCH={"temperature":("2t","sfc",None),"u":("10u","sfc",None),"v":("10v","sfc",None),
        "gust":("10fg","sfc",None),"pressure":("msl","sfc",None),"rain":("tprate","sfc",None),
        "temperature850":("t","pl","850")}
+def match_for(key,step):
+    # ECMWF names the 3-hour maximum gust 10fg3 in the 93–144 h range.
+    # All other forecast intervals use 10fg. Keep the output field unchanged.
+    if key=="gust" and 90<step<=144:
+        return ("10fg3","sfc",None)
+    return MATCH[key]
+
 def steps_for(run):
     return tuple(range(6, (360 if run.hour in (0,12) else 144)+1, 6))
 
@@ -57,7 +64,8 @@ def parse_index(data,run,step):
         row=json.loads(line)
         if (row.get("date"),row.get("time"),row.get("step"),row.get("stream"),row.get("type"))!=(run.strftime("%Y%m%d"),run.strftime("%H")+"00",str(step),"oper","fc"):
             raise ValueError("Unexpected ECMWF index identity")
-        for key,(param,lev,level) in MATCH.items():
+        for key in MATCH:
+            param,lev,level=match_for(key,step)
             if row.get("param")==param and row.get("levtype")==lev and (level is None or str(row.get("levelist"))==level):
                 if key in found:raise ValueError("Duplicate IFS parameter "+key)
                 offset,length=int(row["_offset"]),int(row["_length"])
@@ -70,7 +78,7 @@ def decode(key,data,run,step):
     import eccodes as e
     gid=e.codes_new_from_message(data)
     try:
-        if e.codes_get(gid,"shortName")!=MATCH[key][0] or e.codes_get(gid,"endStep")!=step:raise ValueError("Wrong IFS GRIB message")
+        if e.codes_get(gid,"shortName")!=match_for(key,step)[0] or e.codes_get(gid,"endStep")!=step:raise ValueError("Wrong IFS GRIB message")
         if e.codes_get(gid,"dataDate")!=int(run.strftime("%Y%m%d")) or e.codes_get(gid,"dataTime")!=run.hour*100:raise ValueError("Wrong IFS cycle")
         if key=="temperature850" and (e.codes_get(gid,"typeOfLevel"),e.codes_get(gid,"level"))!=("isobaricInhPa",850):raise ValueError("Wrong pressure level")
         units={"temperature":"K","temperature850":"K","u":"m s**-1","v":"m s**-1","gust":"m s**-1","pressure":"Pa","rain":"kg m**-2 s**-1"}
