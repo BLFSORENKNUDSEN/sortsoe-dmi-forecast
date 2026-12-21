@@ -3,6 +3,9 @@ import argparse
 from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
 import json
+import hashlib
+import http.client
+import os
 from pathlib import Path
 import sys
 import time
@@ -13,7 +16,9 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from modelcenter import generate as g
 
 # ECMWF Open Data 0.25 degree; operational control, not ensemble or AIFS.
-ROOTS=("https://data.ecmwf.int/forecasts","https://ecmwf-forecasts.s3.amazonaws.com")
+ROOTS=("https://storage.googleapis.com/ecmwf-open-data","https://data.ecmwf.int/forecasts",
+       "https://d2zvc0wgha4k2l.cloudfront.net")
+TRANSIENT=(OSError,RuntimeError,ValueError,http.client.HTTPException)
 FIELDS=g.FIELDS
 MATCH={"temperature":("2t","sfc",None),"u":("10u","sfc",None),"v":("10v","sfc",None),
        "gust":("10fg","sfc",None),"pressure":("msl","sfc",None),"rain":("tprate","sfc",None),
@@ -24,12 +29,12 @@ def steps_for(run):
 def url(root,run,step):
     return f"{root}/{run:%Y%m%d}/{run:%H}z/ifs/0p25/oper/{run:%Y%m%d%H}0000-{step}h-oper-fc"
 
-def fetch(url,range_=None,attempts=3):
+def fetch(url,range_=None,attempts=2):
     headers={"User-Agent":"strandvejr.dk IFS Modelcenter/1"}
     if range_:headers["Range"]=f"bytes={range_[0]}-{range_[0]+range_[1]-1}"
     for i in range(attempts):
         try:
-            with urlopen(Request(url,headers=headers),timeout=45) as r:
+            with urlopen(Request(url,headers=headers),timeout=40) as r:
                 if range_:
                     expected=f"bytes {range_[0]}-{range_[0]+range_[1]-1}/"
                     if r.status!=206 or not r.headers.get("Content-Range","").startswith(expected):
@@ -38,12 +43,12 @@ def fetch(url,range_=None,attempts=3):
                 data=r.read(limit+1)
                 if len(data)>limit or (range_ and len(data)!=limit):raise RuntimeError("Invalid response length")
                 return data
-        except (OSError,RuntimeError) as e:
+        except (OSError,RuntimeError,http.client.HTTPException) as e:
             if isinstance(e,HTTPError) and e.code in (403,404):raise
             if i+1==attempts:raise
-            delay=2**i*3
-            if isinstance(e,HTTPError) and str(e.headers.get("Retry-After","")).isdigit():delay=max(delay,int(e.headers["Retry-After"]))
-            time.sleep(delay)
+            delay=2**i*5
+            if isinstance(e,HTTPError) and str(e.headers.get("Retry-After","")).isdigit():delay=max(delay,min(120,int(e.headers["Retry-After"])))
+            print(f"Retry in {delay}s: {e}",flush=True);time.sleep(delay)
 
 def parse_index(data,run,step):
     found={}
@@ -78,19 +83,34 @@ def decode(key,data,run,step):
         return out
     finally:e.codes_release(gid)
 
-def frame(run,step,preferred):
+def frame(run,step,preferred,rounds=2):
+    # Keep successfully validated individual fields across mirrors and retries.
+    fields={}
     errors=[]
-    for root in (preferred,*[r for r in ROOTS if r!=preferred]):
-        try:
-            base=url(root,run,step)
-            ranges=parse_index(fetch(base+".index"),run,step)
-            # Download seven selected messages only; do not download complete global files.
-            with ThreadPoolExecutor(max_workers=3) as ex:
-                futures={key:ex.submit(fetch,base+".grib2",bounds) for key,bounds in ranges.items()}
-                data={key:f.result() for key,f in futures.items()}
-            return {key:decode(key,b,run,step) for key,b in data.items()}
-        except (OSError,RuntimeError,ValueError) as e:errors.append(str(e));print(f"IFS {root} +{step}: {e}",flush=True)
-    raise RuntimeError("Could not retrieve IFS frame: "+"; ".join(errors))
+    roots=(preferred,*[r for r in ROOTS if r!=preferred])
+    for attempt in range(rounds):
+        if attempt:
+            delay=20*attempt
+            print(f"Retry missing fields +{step} after {delay}s",flush=True);time.sleep(delay)
+        for root in roots:
+            missing=set(MATCH)-fields.keys()
+            if not missing:return fields
+            try:
+                base=url(root,run,step)
+                ranges=parse_index(fetch(base+".index"),run,step)
+            except TRANSIENT as e:
+                errors.append(f"{root} index: {e}")
+                print(f"IFS {root} +{step} index: {e}",flush=True);continue
+            # Single HTTP ranges work on both Google and ECMWF. Limit concurrency.
+            with ThreadPoolExecutor(max_workers=2) as ex:
+                futures={key:ex.submit(fetch,base+".grib2",ranges[key]) for key in MATCH if key in missing}
+                for key,future in futures.items():
+                    try:fields[key]=decode(key,future.result(),run,step)
+                    except TRANSIENT as e:
+                        errors.append(f"{root} {key}: {e}")
+                        print(f"IFS {root} +{step} {key}: {e}",flush=True)
+            if set(fields)==set(MATCH):return fields
+    raise RuntimeError(f"IFS +{step} missing {sorted(set(MATCH)-fields.keys())}: "+"; ".join(errors[-10:]))
 
 def select_run(now):
     t=now-timedelta(hours=5)
@@ -101,34 +121,84 @@ def select_run(now):
             try:
                 for step in (6,steps_for(run)[-1]):parse_index(fetch(url(root,run,step)+".index",attempts=1),run,step)
                 return run,root
-            except (OSError,RuntimeError,ValueError) as e:print(f"IFS not ready {run} {root}: {e}",flush=True)
+            except TRANSIENT as e:print(f"IFS not ready {run} {root}: {e}",flush=True)
     raise RuntimeError("No complete IFS forecast available")
 
-def generate(out,run,root,steps):
+def checkpoint_path(root,run,step):
+    return root/run.strftime("%Y%m%d%H")/f"f{step:03d}.bin"
+
+def cached_frame(root,run,step):
+    p=checkpoint_path(root,run,step)
+    try:
+        data=p.read_bytes()
+        digest=p.with_suffix(".sha256").read_text().strip()
+        if len(data)==g.NX*g.NY*len(FIELDS)*2 and hashlib.sha256(data).hexdigest()==digest:
+            return data
+    except OSError:pass
+    return None
+
+def atomic_write(p,data):
+    p.parent.mkdir(parents=True,exist_ok=True)
+    tmp=p.with_name(p.name+".tmp")
+    tmp.write_bytes(data);os.replace(tmp,p)
+
+def retrieve_frame(root,run,step,preferred):
+    data=cached_frame(root,run,step)
+    if data is not None:
+        print(f"Reused verified IFS +{step} h",flush=True);return
+    f=frame(run,step,preferred)
+    data=b"".join(f[k].astype("<i2").tobytes() for k in FIELDS)
+    if len(data)!=g.NX*g.NY*len(FIELDS)*2:raise ValueError("Wrong IFS frame size")
+    p=checkpoint_path(root,run,step)
+    atomic_write(p,data)
+    atomic_write(p.with_suffix(".sha256"),hashlib.sha256(data).hexdigest().encode())
+    print(f"Written IFS +{step} h",flush=True)
+
+def generate(out,run,root,steps,checkpoint=None):
     import shutil
+    checkpoint=checkpoint or out.parent/"ifs-checkpoint"
+    checkpoint.mkdir(parents=True,exist_ok=True)
+    # Keep at most the selected cycle and one other recent cycle.
+    run_dir=run.strftime("%Y%m%d%H")
+    others=sorted((p for p in checkpoint.iterdir() if p.is_dir() and p.name.isdigit() and len(p.name)==10 and p.name!=run_dir),key=lambda p:p.name,reverse=True)
+    for old in others[1:]:shutil.rmtree(old)
+    pending=list(steps)
+    for pass_no in range(2):
+        failed=[]
+        for step in pending:
+            try:retrieve_frame(checkpoint,run,step,root)
+            except TRANSIENT as e:
+                failed.append(step);print(f"Deferred IFS +{step}: {e}",flush=True)
+        if not failed:break
+        pending=failed
+        if pass_no==0:
+            print(f"Retrying {len(failed)} missing frames after 30s",flush=True);time.sleep(30)
+    if failed:raise RuntimeError(f"Missing IFS steps {failed}. Valid checkpoint frames retained; existing publication unchanged.")
+
     out.mkdir(parents=True,exist_ok=True)
     tag=run.strftime("%Y%m%d%H")+"_"+datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
     folder=out/tag;folder.mkdir()
     entries=[]
     try:
         for step in steps:
-            entry=g.write_frame(folder,run,step,frame(run,step,root))
-            entry["file"]=tag+"/"+entry["file"];entries.append(entry)
-            print(f"Written IFS +{step} h",flush=True)
+            data=cached_frame(checkpoint,run,step)
+            if data is None:raise RuntimeError("Checkpoint invalid during assembly")
+            name=f"f{step:03d}.bin";(folder/name).write_bytes(data)
+            entries.append(dict(file=tag+"/"+name,step_hours=step,valid_utc=(run+timedelta(hours=step)).isoformat()))
         m=dict(version=1,source="ECMWF IFS 0.25°",run_utc=run.isoformat(),generated_utc=datetime.now(timezone.utc).isoformat(),
                west=g.WEST,east=g.EAST,south=g.SOUTH,north=g.NORTH,nx=g.NX,ny=g.NY,dx=g.DX,
                fields=list(FIELDS),scales=g.SCALES,missing=g.MISSING,requested_horizon=steps_for(run)[-1],frames=entries,
                precipitation_note="Instantaneous total precipitation rate (water equivalent)",gust_note="Maximum in preceding model interval")
-        tmp=out/"manifest.tmp";tmp.write_text(json.dumps(m,ensure_ascii=False));tmp.replace(out/"manifest.json")
+        atomic_write(out/"manifest.json",json.dumps(m,ensure_ascii=False).encode())
     except Exception:
         shutil.rmtree(folder);raise
 
 def main():
     p=argparse.ArgumentParser()
-    p.add_argument("--out",type=Path,required=True);p.add_argument("--run");p.add_argument("--steps")
+    p.add_argument("--out",type=Path,required=True);p.add_argument("--run");p.add_argument("--steps");p.add_argument("--checkpoint",type=Path)
     a=p.parse_args()
     run,root=(datetime.strptime(a.run,"%Y%m%d%H").replace(tzinfo=timezone.utc),ROOTS[0]) if a.run else select_run(datetime.now(timezone.utc))
     steps=sorted(set(map(int,a.steps.split(",")))) if a.steps else steps_for(run)
     if run.hour not in (0,6,12,18) or not steps or not set(steps)<=set(steps_for(run)):p.error("Invalid forecast steps")
-    generate(a.out,run,root,steps)
+    generate(a.out,run,root,steps,a.checkpoint)
 if __name__=="__main__":main()

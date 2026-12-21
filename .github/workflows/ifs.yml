@@ -1,6 +1,11 @@
 name: Update Strandvejr ECMWF IFS
 on:
   workflow_dispatch:
+    inputs:
+      cycle:
+        description: "Optional UTC cycle (YYYYMMDDHH); empty selects latest complete cycle"
+        required: false
+        type: string
   push:
     branches: [main]
     paths:
@@ -25,8 +30,28 @@ jobs:
           python-version: "3.12"
       - run: pip install 'numpy>=1.26,<3' 'eccodes>=2.42,<3'
       - run: python -m unittest discover -s ifs -p 'test_*.py' -v
+      - name: Restore verified IFS checkpoints
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: .ifs-checkpoint
+          key: ifs-checkpoint-v2-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ifs-checkpoint-v2-
       - name: Fetch complete ECMWF IFS forecast
-        run: python ifs/generate.py --out package/ifs-data
+        timeout-minutes: 75
+        env:
+          IFS_CYCLE: ${{ inputs.cycle }}
+        run: |
+          args=()
+          if [ -n "$IFS_CYCLE" ]; then args+=(--run "$IFS_CYCLE"); fi
+          python ifs/generate.py --out package/ifs-data --checkpoint .ifs-checkpoint "${args[@]}"
+      - name: Save verified IFS checkpoints
+        if: ${{ always() && !cancelled() }}
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: .ifs-checkpoint
+          key: ifs-checkpoint-v2-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Publish completed IFS forecast
         if: github.ref == 'refs/heads/main'
         run: python ifs/publish.py package/ifs-data
