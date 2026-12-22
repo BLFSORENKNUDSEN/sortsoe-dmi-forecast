@@ -20,10 +20,13 @@ button,select{font:inherit;border:1px solid #c7d7df;background:white;color:#2037
 .timeline{margin-top:12px;display:flex;flex-direction:column;gap:8px}.timebar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}input[type=range]{accent-color:#176485;flex:1;min-width:100px}#status{font-size:13px;color:#526b7a}#warn{font-size:13px;color:#9a4c10}#pointTable{border-collapse:collapse;font-size:13px;width:100%;margin-top:10px}#pointTable td,#pointTable th{padding:6px 3px;border-bottom:1px solid #dfe8ec;text-align:right}#pointTable th:first-child,#pointTable td:first-child{text-align:left}.muted{color:#607987;font-size:12px}footer{margin-top:12px;font-size:12px;color:#527080}
 @media(max-width:850px){.layout{grid-template-columns:1fr}.panel{padding:12px}main{padding:10px}header{padding:14px}#map{height:54vh}.values{grid-template-columns:repeat(3,1fr)}}@media(max-width:450px){.values{grid-template-columns:repeat(2,1fr)}}
 .model-nav{display:flex;gap:7px;align-items:center;flex-wrap:wrap}.model-nav button{background:transparent;color:#fff;border:1px solid #ffffff50;font-size:13px;font-weight:650;padding:9px 13px}.model-nav button[aria-pressed=true]{background:white;color:#173f54;border-color:white}.model-nav button:not([aria-pressed=true]):hover{background:#ffffff20}.model-meta{background:#fff;border:1px solid #d6e0e5;border-radius:12px;padding:12px 14px;margin-bottom:12px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}.model-meta strong{font-size:15px}.model-meta span{font-size:13px;color:#527080}.model-meta .extent{margin-left:auto;font-size:13px;padding:6px 10px}.model-meta .extent:disabled{opacity:.5}.model-nav button:focus-visible,button:focus-visible{outline:2px solid #66c5eb;outline-offset:3px}@media(max-width:550px){.model-nav{width:100%}.model-nav button{flex:1;padding:9px 5px}.model-meta .extent{margin-left:0}}.model-nav a{border:1px solid #ffffff50;border-radius:7px;padding:8px 11px;font-size:13px;font-weight:600}.model-nav a[aria-current="page"]{background:#fff;color:#173f54}.model-nav a:hover{background:#ffffff20}.model-nav a[aria-current="page"]:hover{background:#fff}
+#temperatureCanvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:449}
+#temperatureCanvas[hidden],#temperatureNumbersOption[hidden]{display:none!important}
+.map-options{flex-wrap:wrap}
 </style></head>
 <body><header><div><h1>Strandvejr Modelcenter</h1><div style="font-size:13px;opacity:.8">Interaktive vejrprognoser for Danmark og Nordeuropa</div></div><nav class="model-nav" aria-label="Vælg vejrmodel"><button type="button" data-model="gfs" aria-pressed="true">GFS</button><button type="button" data-model="harmonie" aria-pressed="false">DMI HARMONIE</button><button type="button" data-model="ifs" aria-pressed="false">ECMWF IFS</button><a href="https://strandvejr.dk/">Forside</a></nav></header>
-<main><div class="model-meta"><strong id="modelName">NOAA GFS</strong><span id="modelDetails">Nordeuropa · 0,25°</span><button type="button" id="modelExtent" class="extent" disabled>Vis hele modelområdet</button></div><div class="controls" id="layers" aria-label="Vejrparameter"><div class="map-options" id="mapOptions"><label><input id="colorMode" type="checkbox"> Farver på vejrkort</label></div></div>
-<div class="layout"><div><div class="mapwrap"><div id="map" aria-label="Vejrkort"></div><canvas id="windCanvas"></canvas></div><div class="legend"><span id="legendTitle"></span><div id="legendScale"><div id="gradient" class="gradient"></div><div id="ticks" class="ticks"></div></div><div id="isobarLegend" hidden class="isobar-key"><i aria-hidden="true"></i>Isobarer med 4 hPa interval</div></div></div>
+<main><div class="model-meta"><strong id="modelName">NOAA GFS</strong><span id="modelDetails">Nordeuropa · 0,25°</span><button type="button" id="modelExtent" class="extent" disabled>Vis hele modelområdet</button></div><div class="controls" id="layers" aria-label="Vejrparameter"><div class="map-options" id="mapOptions"><label><input id="colorMode" type="checkbox"> Farver på vejrkort</label><label id="temperatureNumbersOption" hidden><input id="temperatureNumbers" type="checkbox" checked> Temperaturtal</label></div></div>
+<div class="layout"><div><div class="mapwrap"><div id="map" aria-label="Vejrkort"></div><canvas id="temperatureCanvas" aria-hidden="true" hidden></canvas><canvas id="windCanvas"></canvas></div><div class="legend"><span id="legendTitle"></span><div id="legendScale"><div id="gradient" class="gradient"></div><div id="ticks" class="ticks"></div></div><div id="isobarLegend" hidden class="isobar-key"><i aria-hidden="true"></i>Isobarer med 4 hPa interval</div></div></div>
 <aside class="panel"><h2>Lokal prognose</h2><p id="coords">Klik på kortet for at vælge et sted.</p><div class="values" id="values"></div><p class="muted">Interpolerede modelværdier, ikke målinger.</p><button id="pointForecast" disabled>Vis prognose og grafer</button><div id="pointResult"></div></aside></div>
 <div class="timeline"><div class="timebar"><button id="prev" disabled aria-label="Forrige tidspunkt">◀</button><button id="play" disabled>Afspil</button><button id="next" disabled aria-label="Næste tidspunkt">▶</button><strong id="valid">Afventer modeldata</strong><input type="range" id="time" min="0" max="0" value="0" disabled aria-label="Prognosetidspunkt"><span id="lead"> </span></div><div id="status" role="status">Henter seneste prognose…</div><div id="warn" role="alert"></div></div>
 <section id="meteograms" class="meteograms" hidden><h2>Meteogram for valgt sted</h2><div id="chartLocation" class="muted"></div><div class="chart-grid" id="chartGrid"></div></section>
@@ -102,7 +105,7 @@ for(const [key,d] of Object.entries(defs)){
  const b=document.createElement("button");b.textContent=d.title;b.dataset.layer=key;b.setAttribute("aria-pressed",key===layer);b.addEventListener("click",()=>{layer=key;colorMode=colorPreferences[key];$("colorMode").checked=colorMode;$("colorMode").disabled=key==="pressure";document.querySelectorAll("[data-layer]").forEach(x=>x.setAttribute("aria-pressed",x.dataset.layer===layer));render();});$("layers").insertBefore(b,$("mapOptions"));
 }
 function gray(v,d){let i=0;while(i<d.stops.length-2&&v>d.stops[i+1])i++;let t=Math.max(0,Math.min(1,(v-d.stops[i])/(d.stops[i+1]-d.stops[i])));const x=Math.round(40+200*(i+t)/(d.stops.length-1));return [x,x,x]}
-function palette(){const d=defs[layer];$("legendTitle").textContent=d.title+" ("+d.unit+")";$("legendScale").hidden=layer==="pressure";$("isobarLegend").hidden=layer!=="pressure";if(layer==="pressure")return;const swatches=colorMode?d.colors:d.stops.map(v=>"rgb("+gray(v,d).join(",")+")");$("gradient").style.background="linear-gradient(to right,"+swatches.join(",")+")";$("ticks").replaceChildren(...d.stops.map((x,i)=>{const e=document.createElement("span");e.textContent=x.toLocaleString("da-DK");e.style.left=(i*100/(d.stops.length-1))+"%";return e}));}
+function palette(){$("temperatureNumbersOption").hidden=!isTemperatureLayer();const d=defs[layer];$("legendTitle").textContent=d.title+" ("+d.unit+")";$("legendScale").hidden=layer==="pressure";$("isobarLegend").hidden=layer!=="pressure";if(layer==="pressure")return;const swatches=colorMode?d.colors:d.stops.map(v=>"rgb("+gray(v,d).join(",")+")");$("gradient").style.background="linear-gradient(to right,"+swatches.join(",")+")";$("ticks").replaceChildren(...d.stops.map((x,i)=>{const e=document.createElement("span");e.textContent=x.toLocaleString("da-DK");e.style.left=(i*100/(d.stops.length-1))+"%";return e}));}
 function validate(m,config){if(m.source!==config.source||m.version!==1||!m.frames?.length||m.nx<2||m.ny<2||m.dx<=0||!["temperature","u","v","gust","pressure","rain","temperature850"].every(k=>m.fields.includes(k)&&m.scales[k]>0)||!m.frames.every(f=>/^\d{10}_\d{14}\/f\d{3}\.bin$/.test(f.file)))throw Error("Ugyldigt dataindeks");return m}
 async function loadFrame(i,ctx=activeContext){
  if(!ctx||ctx.signal.aborted)throw Error("Model skiftet");
@@ -182,16 +185,66 @@ function drawIsobars(){
  labelIsobars();
 }
 map.on("moveend zoomend resize",labelIsobars);
+// Temperature labels are sampled from actual grid cells (not fabricated city values).
+// Use a geographic grid anchored to the model and thin the labels as the map zooms out.
+const tempCanvas=$("temperatureCanvas"),tempCtx=tempCanvas.getContext("2d");
+function isTemperatureLayer(){return layer==="temperature"||layer==="temperature850"}
+function clearTemperatureNumbers(){
+ tempCanvas.hidden=true;
+ tempCtx.setTransform(1,0,0,1,0,0);
+ tempCtx.clearRect(0,0,tempCanvas.width,tempCanvas.height);
+}
+function temperatureGridPoints(m,values,view,toPoint,size){
+ const west=Math.max(m.west,view.getWest()),east=Math.min(m.east,view.getEast()),
+       south=Math.max(m.south,view.getSouth()),north=Math.min(m.north,view.getNorth());
+ if(west>east||south>north||!values)return [];
+ const centerLon=(west+east)/2;
+ const origin=toPoint([south,centerLon]),x1=toPoint([south,centerLon+m.dx]),y1=toPoint([south+m.dx,centerLon]);
+ const minX=36,minY=28;
+ const strideX=Math.max(1,Math.ceil(minX/Math.max(.000001,Math.abs(x1.x-origin.x))));
+ const strideY=Math.max(1,Math.ceil(minY/Math.max(.000001,Math.abs(y1.y-origin.y))));
+ const firstX=Math.max(0,Math.ceil(((west-m.west)/m.dx-1e-7)/strideX)*strideX);
+ const firstY=Math.max(0,Math.ceil(((m.north-north)/m.dx-1e-7)/strideY)*strideY);
+ const lastX=Math.min(m.nx-1,Math.floor((east-m.west)/m.dx+1e-7));
+ const lastY=Math.min(m.ny-1,Math.floor((m.north-south)/m.dx+1e-7));
+ const points=[];
+ for(let iy=firstY;iy<=lastY;iy+=strideY){
+  for(let ix=firstX;ix<=lastX;ix+=strideX){
+   const value=values[iy*m.nx+ix];if(!Number.isFinite(value))continue;
+   const p=toPoint([m.north-iy*m.dx,m.west+ix*m.dx]);
+   // Leave the zoom, scale and attribution controls unobstructed.
+   if(p.x<18||p.x>size.x-18||p.y<13||p.y>size.y-24||(p.x<48&&p.y<86))continue;
+   const rounded=Math.sign(value)*Math.round(Math.abs(value));
+   points.push({x:p.x,y:p.y,text:String(rounded)});
+  }
+ }
+ return points;
+}
+function drawTemperatureNumbers(){
+ if(!current||!manifest||!isTemperatureLayer()||!$("temperatureNumbers").checked){clearTemperatureNumbers();return}
+ const size=map.getSize(),dpr=Math.max(1,Math.min(3,window.devicePixelRatio||1));
+ if(!size.x||!size.y){clearTemperatureNumbers();return}
+ tempCanvas.width=Math.round(size.x*dpr);tempCanvas.height=Math.round(size.y*dpr);
+ tempCtx.setTransform(dpr,0,0,dpr,0,0);
+ const points=temperatureGridPoints(manifest,current[layer],map.getBounds(),p=>map.layerPointToContainerPoint(map.project(p,map.getZoom()).subtract(map.getPixelOrigin())),size);
+ tempCtx.font="600 12px system-ui, Arial, sans-serif";tempCtx.textAlign="center";tempCtx.textBaseline="middle";
+ tempCtx.lineJoin="round";tempCtx.lineWidth=2.8;tempCtx.strokeStyle="rgba(255,255,255,.92)";tempCtx.fillStyle="#101820";
+ for(const p of points){tempCtx.strokeText(p.text,p.x,p.y);tempCtx.fillText(p.text,p.x,p.y)}
+ tempCanvas.hidden=false;
+}
+$("temperatureNumbers").onchange=drawTemperatureNumbers;
+map.on("movestart zoomstart move zoom",()=>{if(!tempCanvas.hidden)clearTemperatureNumbers()});
+map.on("moveend zoomend resize",drawTemperatureNumbers);
 function render(){
- palette();if(!current)return;
- if(layer==="pressure"){if(overlay){map.removeLayer(overlay);overlay=null}drawIsobars();showPoint();resetWind();return}
+ palette();if(!current){clearTemperatureNumbers();return}
+ if(layer==="pressure"){if(overlay){map.removeLayer(overlay);overlay=null}drawIsobars();showPoint();resetWind();clearTemperatureNumbers();return}
  clearIsobars();
  const m=manifest,d=defs[layer],c=document.createElement("canvas");c.width=model.width;c.height=720;
  const ctx=c.getContext("2d"),im=ctx.createImageData(c.width,c.height),north=merc(m.north),south=merc(m.south);
  for(let y=0;y<c.height;y++){const lat=(2*Math.atan(Math.exp(north+(south-north)*(y+.5)/c.height))-Math.PI/2)*180/Math.PI;
  for(let x=0;x<c.width;x++){const lon=m.west+(m.east-m.west)*(x+.5)/c.width,v=sample(current,layer,lat,lon),k=(y*c.width+x)*4;if(!Number.isFinite(v))continue;const col=colorMode?color(v,d):gray(v,d);im.data[k]=col[0];im.data[k+1]=col[1];im.data[k+2]=col[2];im.data[k+3]=layer==="rain"&&v<.05?0:colorMode?(layer==="rain"?225:210):layer==="wind"?Math.round(15+Math.min(45,v*1.6)):145}}
  ctx.putImageData(im,0,0);if(overlay)overlay.setUrl(c.toDataURL());else overlay=L.imageOverlay(c.toDataURL(),[[m.south,m.west],[m.north,m.east]],{interactive:false,pane:"weather"}).addTo(map);
- showPoint();resetWind();
+ showPoint();resetWind();drawTemperatureNumbers();
 }
 const fmt=(v,u)=>Number.isFinite(v)?v.toLocaleString("da-DK",{maximumFractionDigits:1})+" "+u:"Ikke tilgængelig";
 function inside(m,loc){return !!(m&&loc&&loc.lat>=m.south&&loc.lat<=m.north&&loc.lng>=m.west&&loc.lng<=m.east)}
@@ -260,7 +313,7 @@ async function switchModel(key){
  ++sequence;++pointSequence;stop();loading=false;setControls(false);$("pointForecast").disabled=true;
  modelKey=key;model=MODELS[key];const config=model;
  current=null;manifest=null;activeContext=null;pointRows=null;index=0;
- if(overlay){map.removeLayer(overlay);overlay=null}clearIsobars();resetWind();
+ if(overlay){map.removeLayer(overlay);overlay=null}clearIsobars();resetWind();clearTemperatureNumbers();
  $("values").replaceChildren();$("pointResult").replaceChildren();$("meteograms").hidden=true;$("chartGrid").replaceChildren();
  $("valid").textContent="Afventer modeldata";$("lead").textContent="";$("time").value=0;$("time").max=0;
  $("status").textContent="Henter seneste "+config.label+" prognose…";$("warn").textContent="";
